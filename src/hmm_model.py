@@ -1,13 +1,4 @@
-"""
-hmm_model.py — Hidden Markov Model for next-word prediction.
-
-Parameters notation per course syllabus: theta = (A, B, pi)
-  A = transition matrix      (n_states, n_states)
-  B = emission probabilities  (n_states, vocab_size)
-  pi = initial state probs    (n_states,)
-
-Uses hmmlearn.hmm.CategoricalHMM.
-"""
+"""hmm_model.py — CategoricalHMM (theta = (A, B, pi)) trained via Baum-Welch for next-word prediction."""
 
 import os
 import sys
@@ -38,11 +29,7 @@ def _ensure_results_dir():
 
 
 def encode_seed(seed_str: str, vocab: dict) -> list:
-    """
-    Tokenize and encode a seed string using the vocabulary.
-    Returns a list of integer indices. Unknown words map to <UNK>=1.
-    Raises ValueError if the encoded list is empty.
-    """
+    """Tokenize and encode a seed string. Unknown words map to <UNK>=1."""
     import re
     seed_str = seed_str.lower()
     seed_str = re.sub(r"[^a-z' ]", " ", seed_str)
@@ -56,10 +43,7 @@ def encode_seed(seed_str: str, vocab: dict) -> list:
 
 
 def load_model(name: str):
-    """
-    Load a saved HMM model by name (e.g. 'hmm_small_seq10').
-    Returns (model, meta_dict).
-    """
+    """Load a saved HMM model by name. Returns (model, meta_dict)."""
     _ensure_results_dir()
     model_path = os.path.join(RESULTS_DIR, f"{name}.pkl")
     meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
@@ -178,10 +162,7 @@ def hmm_predict_top_k(model, context_indices: list, k: int = 5) -> list:
 
 
 def hmm_predict_with_probs(model, context_indices, k=5):
-    """
-    Returns (top_k_indices, probabilities) following the course syllabus prediction:
-      gamma_T @ A (transition first) -> state_T1 @ B (emission second)
-    """
+    """Returns (top_k_indices, probabilities). Prediction: gamma_T @ A @ B."""
     A = model.transmat_       # theta component A: (n_states, n_states)
     B = model.emissionprob_   # theta component B: (n_states, vocab_size)
     obs = np.array(context_indices, dtype=np.int32).reshape(-1, 1)

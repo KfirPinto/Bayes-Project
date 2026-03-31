@@ -1,19 +1,4 @@
-"""
-data_prep.py — Data preparation pipeline for the Crypto Autocomplete project.
-
-Steps:
-  1. Download (or generate) a financial/crypto text corpus (AG News Business).
-  2. Clean and word-tokenize the sentences.
-  3. Build a vocabulary of the top VOCAB_SIZE most-frequent tokens.
-  4. Encode sentences as integer sequences.
-  5. Create sliding-window (input, target) pairs of length SEQ_LEN.
-  6. Split 80/20 into train / validation sets.
-  7. Persist vocab.pkl, train_sequences.npy, val_sequences.npy to
-     data/processed/seq{seq_len}/ subdirectories.
-
-Usage:
-  python src/data_prep.py
-"""
+"""data_prep.py — Download AG News Business corpus, tokenize, build vocab, and save sliding-window sequences."""
 
 import argparse
 import os
@@ -136,10 +121,7 @@ def load_raw_corpus() -> list:
 # ---------------------------------------------------------------------------
 
 def clean_and_tokenize(sentence: str) -> list:
-    """
-    Lowercase, remove non-alphabetic characters (keep apostrophes), split on
-    whitespace.  Returns a list of word tokens.
-    """
+    """Lowercase, strip non-alpha (keep apostrophes), return word tokens."""
     sentence = sentence.lower()
     sentence = re.sub(r"[^a-z' ]", " ", sentence)
     sentence = re.sub(r"\s+", " ", sentence).strip()
@@ -157,14 +139,7 @@ def tokenize_corpus(sentences: list) -> list:
 # ---------------------------------------------------------------------------
 
 def build_vocabulary(tokenized_sentences: list, vocab_size: int) -> dict:
-    """
-    Build a word -> index mapping.
-
-    Reserved indices:
-      0 -> <PAD>   (padding token)
-      1 -> <UNK>   (unknown / out-of-vocabulary token)
-    The top `vocab_size` most frequent words occupy indices 2 ... vocab_size+1.
-    """
+    """Build word->index mapping. <PAD>=0, <UNK>=1, top vocab_size words at indices 2+."""
     counter = Counter()
     for tokens in tokenized_sentences:
         counter.update(tokens)
@@ -189,15 +164,7 @@ def encode_sentence(tokens: list, vocab: dict) -> list:
 
 
 def build_sequences(tokenized_sentences: list, vocab: dict, seq_len: int) -> np.ndarray:
-    """
-    Build sliding-window sequences of fixed length `seq_len`.
-
-    Each row of the returned array is one training sample:
-      columns 0 ... seq_len-2  -> input context (seq_len-1 tokens)
-      column  seq_len-1         -> target (next token to predict)
-
-    Shape: (N, seq_len)  dtype: int32
-    """
+    """Sliding-window sequences of shape (N, seq_len). Last column is the prediction target."""
     rows = []
     for tokens in tokenized_sentences:
         indices = encode_sentence(tokens, vocab)

@@ -1,15 +1,4 @@
-"""
-evaluate.py — Evaluate and compare all trained models.
-
-Computes for each of the 8 models across seq_len in [4, 10]:
-  (hmm_small, hmm_large, rnn_small, rnn_large) x (seq4, seq10)
-  - Perplexity (lower is better)
-  - Top-5 Accuracy (higher is better)
-  - Training Time (seconds)
-
-Prints two formatted comparison tables (one per seq_len) and saves
-results to results/metrics.json.
-"""
+"""evaluate.py — Compute perplexity and top-5 accuracy for all 8 models, save to metrics.json."""
 
 import os
 import sys

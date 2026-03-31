@@ -1,7 +1,7 @@
 """
-predict.py — CLI for next-word prediction and text generation using all trained models.
+CLI for next-word prediction and text generation using all trained models.
 
-Usage:
+Example Usage:
   python src/predict.py --seed "the market is" --top_k 5 --generate 5 --seq_len 10
 """
 
@@ -29,14 +29,7 @@ SPECIAL_TOKEN_INDICES = {0, 1}
 
 
 def filtered_predict(predict_fn, context, k):
-    """
-    Wrapper around any predict_with_probs function that strips special tokens
-    (<PAD>=0, <UNK>=1) from results.
-
-    Requests k + len(SPECIAL_TOKEN_INDICES) + 5 candidates to ensure we always
-    have enough real vocabulary words after filtering.
-    Returns (top_k_indices, top_k_probs) containing only real words.
-    """
+    """Over-fetch candidates, strip <PAD> and <UNK>, return top-k real words with probabilities."""
     fetch_k = k + len(SPECIAL_TOKEN_INDICES) + 5
     top_idxs, probs = predict_fn(context, fetch_k)
     filtered = [(idx, p) for idx, p in zip(top_idxs, probs)
@@ -55,10 +48,7 @@ def format_predictions(words, probs):
 
 
 def generate_text(predict_fn, seed_indices, n_words, window_size, index_to_word):
-    """
-    Recursively generate n_words by feeding the model's own top-1 prediction
-    back as context at each step. Special tokens are filtered at every step.
-    """
+    """Recursively generate n_words, feeding top-1 prediction back as context each step."""
     context = list(seed_indices[-(window_size):])
     generated = []
     for _ in range(n_words):

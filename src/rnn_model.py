@@ -1,16 +1,4 @@
-"""
-rnn_model.py — Elman RNN for next-word prediction.
-
-Elman Architecture (Elman, 1990):
-  h_t = sigma_h(W_h * x_t + U_h * h_{t-1} + b_h)
-  y_t = sigma_y(W_y * h_t + b_y)
-
-PyTorch nn.RNN maps to this exactly:
-  W_h  <->  weight_ih_l0    U_h  <->  weight_hh_l0    b_h  <->  bias_ih_l0 + bias_hh_l0
-  W_y  <->  Linear.weight                              b_y  <->  Linear.bias
-
-Uses PyTorch nn.RNN (which implements the Elman architecture).
-"""
+"""rnn_model.py — Elman RNN (h_t = sigma(W_h*x_t + U_h*h_{t-1} + b_h)) for next-word prediction."""
 
 import os
 import sys
@@ -90,11 +78,7 @@ def _ensure_results_dir():
 
 
 def encode_seed(seed_str: str, vocab: dict) -> list:
-    """
-    Tokenize and encode a seed string using the vocabulary.
-    Returns a list of integer indices. Unknown words map to <UNK>=1.
-    Raises ValueError if the encoded list is empty.
-    """
+    """Tokenize and encode a seed string. Unknown words map to <UNK>=1."""
     import re
     seed_str = seed_str.lower()
     seed_str = re.sub(r"[^a-z' ]", " ", seed_str)
@@ -108,10 +92,7 @@ def encode_seed(seed_str: str, vocab: dict) -> list:
 
 
 def load_model(name: str, vocab_size: int = None, hidden_size: int = None):
-    """
-    Load a saved RNN model by name (e.g. 'rnn_small_seq10').
-    Returns (model, meta_dict).
-    """
+    """Load a saved RNN model by name. Returns (model, meta_dict)."""
     _ensure_results_dir()
     model_path = os.path.join(RESULTS_DIR, f"{name}.pth")
     meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
