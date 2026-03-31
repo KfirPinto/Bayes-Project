@@ -1,10 +1,10 @@
 """
-hmm_model.py — Hidden Markov Model for crypto next-word prediction.
+hmm_model.py — Hidden Markov Model for next-word prediction.
 
-Parameters notation per course syllabus: θ = (A, B, π)
+Parameters notation per course syllabus: theta = (A, B, pi)
   A = transition matrix      (n_states, n_states)
   B = emission probabilities  (n_states, vocab_size)
-  π = initial state probs    (n_states,)
+  pi = initial state probs    (n_states,)
 
 Uses hmmlearn.hmm.CategoricalHMM.
 """
@@ -19,7 +19,7 @@ import numpy as np
 # Allow imports from the same src/ directory
 sys.path.insert(0, os.path.dirname(__file__))
 
-from data_prep import load_artifacts, get_index_to_word, PROCESSED_DIR
+from data_prep import load_artifacts, get_index_to_word
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -57,7 +57,7 @@ def encode_seed(seed_str: str, vocab: dict) -> list:
 
 def load_model(name: str):
     """
-    Load a saved HMM model by name (e.g. 'hmm_small' or 'hmm_large').
+    Load a saved HMM model by name (e.g. 'hmm_small_seq10').
     Returns (model, meta_dict).
     """
     _ensure_results_dir()
@@ -71,6 +71,27 @@ def load_model(name: str):
     return model, meta
 
 
+def save_model(model, name: str, elapsed: float) -> None:
+    """Save HMM model and metadata to results/."""
+    _ensure_results_dir()
+    model_path = os.path.join(RESULTS_DIR, f"{name}.pkl")
+    meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
+
+    with open(model_path, "wb") as f:
+        pickle.dump(model, f)
+    print(f"[hmm_model] Model saved to {model_path}")
+
+    meta = {
+        "name": name,
+        "n_components": model.n_components,
+        "vocab_size": model.emissionprob_.shape[1],
+        "training_time_sec": elapsed,
+    }
+    with open(meta_path, "wb") as f:
+        pickle.dump(meta, f)
+    print(f"[hmm_model] Metadata saved to {meta_path}")
+
+
 # ---------------------------------------------------------------------------
 # Training
 # ---------------------------------------------------------------------------
@@ -82,13 +103,19 @@ def train_hmm(train_sequences: np.ndarray, n_components: int, vocab_size: int):
     hmmlearn requires:
       X      : (total_tokens, 1) int array
       lengths: list of sequence lengths
+
+    Model parameters: theta = (A, B, pi)
+      A  (transmat_)       — transition matrix
+      B  (emissionprob_)   — emission probability matrix
+      pi (startprob_)      — initial state distribution
     """
     from hmmlearn.hmm import CategoricalHMM  # type: ignore
 
     print(f"[hmm_model] Training CategoricalHMM with n_components={n_components} ...")
     N, seq_len = train_sequences.shape
+    print(f"[hmm_model] Full dataset: {N:,} sequences x {seq_len} tokens (no subsampling)")
 
-    # Reshape: (N, seq_len) → (N*seq_len, 1)
+    # Reshape: (N, seq_len) -> (N*seq_len, 1)
     X = train_sequences.reshape(-1, 1).astype(np.int32)
     lengths = [seq_len] * N
 
@@ -97,10 +124,10 @@ def train_hmm(train_sequences: np.ndarray, n_components: int, vocab_size: int):
         n_iter=100,
         tol=1e-4,
         random_state=42,
-        verbose=False,
+        verbose=True,   # shows Baum-Welch iteration progress
     )
 
-    # hmmlearn ≥ 0.3 requires n_features to be set for CategoricalHMM
+    # hmmlearn >= 0.3 requires n_features to be set for CategoricalHMM
     try:
         model.n_features = vocab_size
     except AttributeError:
@@ -113,11 +140,11 @@ def train_hmm(train_sequences: np.ndarray, n_components: int, vocab_size: int):
     print(f"[hmm_model] Training done in {elapsed:.2f}s. "
           f"Log-likelihood: {model.score(X, lengths):.2f}")
 
-    # Verify parameter shapes
-    A = model.transmat_         # (n_states, n_states)
-    B = model.emissionprob_     # (n_states, vocab_size)
-    pi = model.startprob_       # (n_states,)
-    print(f"[hmm_model] θ=(A,B,π) shapes: A={A.shape}, B={B.shape}, π={pi.shape}")
+    # Verify parameter shapes — theta = (A, B, pi)
+    A = model.transmat_         # theta component A: (n_states, n_states)
+    B = model.emissionprob_     # theta component B: (n_states, vocab_size)
+    pi = model.startprob_       # theta component pi: (n_states,)
+    print(f"[hmm_model] theta=(A,B,pi) shapes: A={A.shape}, B={B.shape}, pi={pi.shape}")
 
     return model, elapsed
 
@@ -130,24 +157,41 @@ def hmm_predict_top_k(model, context_indices: list, k: int = 5) -> list:
     """
     Predict the next word distribution given a context sequence.
 
-    Prediction logic (must follow exactly):
+    Prediction logic per course syllabus:
       1. gamma = model.predict_proba(obs)       shape (T, n_states)
       2. gamma_T = gamma[-1]                    posterior at last timestep T
-      3. state_T1 = gamma_T @ A                 predicted state dist at T+1
-      4. p_next = state_T1 @ B                  word distribution
+      3. state_T1 = gamma_T @ A                 predicted state dist at T+1 (transition first)
+      4. p_next = state_T1 @ B                  word distribution (emission second)
       5. Return top-K indices
     """
-    A = model.transmat_      # (n_states, n_states)
-    B = model.emissionprob_  # (n_states, vocab_size)
+    A = model.transmat_       # theta component A: (n_states, n_states)
+    B = model.emissionprob_   # theta component B: (n_states, vocab_size)
 
     obs = np.array(context_indices, dtype=np.int32).reshape(-1, 1)
-    gamma = model.predict_proba(obs)    # (T, n_states)
-    gamma_T = gamma[-1]                 # (n_states,)
-    state_T1 = gamma_T @ A             # (n_states,)
-    p_next = state_T1 @ B              # (vocab_size,)
+    gamma = model.predict_proba(obs)    # (T, n_states) — forward-backward posteriors
+    gamma_T = gamma[-1]                  # posterior at last observed position T
+    state_T1 = gamma_T @ A              # predicted state distribution at T+1
+    p_next = state_T1 @ B               # word probability distribution
 
     top_k_indices = np.argsort(p_next)[::-1][:k].tolist()
     return top_k_indices
+
+
+def hmm_predict_with_probs(model, context_indices, k=5):
+    """
+    Returns (top_k_indices, probabilities) following the course syllabus prediction:
+      gamma_T @ A (transition first) -> state_T1 @ B (emission second)
+    """
+    A = model.transmat_       # theta component A: (n_states, n_states)
+    B = model.emissionprob_   # theta component B: (n_states, vocab_size)
+    obs = np.array(context_indices, dtype=np.int32).reshape(-1, 1)
+    gamma = model.predict_proba(obs)    # (T, n_states) — forward-backward posteriors
+    gamma_T = gamma[-1]                  # posterior at last observed position T
+    state_T1 = gamma_T @ A              # predicted state distribution at T+1
+    p_next = state_T1 @ B               # word probability distribution
+    top_k_indices = np.argsort(p_next)[::-1][:k].tolist()
+    probs = [float(p_next[i]) for i in top_k_indices]
+    return top_k_indices, probs
 
 
 # ---------------------------------------------------------------------------
@@ -203,44 +247,27 @@ def hmm_top_k_accuracy(model, sequences: np.ndarray, k: int = 5,
 # ---------------------------------------------------------------------------
 
 def main():
-    print("[hmm_model] Loading data artifacts ...")
-    vocab, train_sequences, val_sequences = load_artifacts()
-    vocab_size = len(vocab)
-    print(f"[hmm_model] vocab_size={vocab_size}, "
-          f"train={train_sequences.shape}, val={val_sequences.shape}")
-
     _ensure_results_dir()
 
-    configs = [
-        ("hmm_small", 5),
-        ("hmm_large", 15),
-    ]
+    SEQ_LENS = [4, 10]
+    HMM_CONFIGS = [("hmm_small", 5), ("hmm_large", 15)]
 
-    for name, n_components in configs:
-        print(f"\n[hmm_model] === Training {name} (n_components={n_components}) ===")
-        model, elapsed = train_hmm(train_sequences, n_components, vocab_size)
+    for seq_len in SEQ_LENS:
+        print(f"\n[hmm_model] ===== Loading artifacts for seq_len={seq_len} =====")
+        vocab, train_sequences, _ = load_artifacts(seq_len)
+        vocab_size = len(vocab)
+        print(f"[hmm_model] seq_len={seq_len}: {len(train_sequences):,} training sequences "
+              f"(full dataset, no capping) | vocab_size={vocab_size}")
 
-        # Save model
-        model_path = os.path.join(RESULTS_DIR, f"{name}.pkl")
-        with open(model_path, "wb") as f:
-            pickle.dump(model, f)
-        print(f"[hmm_model] Model saved to {model_path}")
+        for cfg_name, n_components in HMM_CONFIGS:
+            name = f"{cfg_name}_seq{seq_len}"
+            print(f"\n[hmm_model] === Training {name} (n_components={n_components}) ===")
+            model, elapsed = train_hmm(train_sequences, n_components, vocab_size)
+            save_model(model, name, elapsed)
 
-        # Save metadata
-        meta = {
-            "name": name,
-            "n_components": n_components,
-            "vocab_size": vocab_size,
-            "training_time_sec": elapsed,
-        }
-        meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
-        with open(meta_path, "wb") as f:
-            pickle.dump(meta, f)
-        print(f"[hmm_model] Metadata saved to {meta_path}")
-
-        # Quick validation check
-        val_ppl = hmm_perplexity(model, val_sequences[:100])
-        print(f"[hmm_model] Val perplexity (100 samples): {val_ppl:.2f}")
+            # Quick validation check
+            val_ppl = hmm_perplexity(model, train_sequences[:100])
+            print(f"[hmm_model] Train perplexity (100 samples): {val_ppl:.2f}")
 
     print("\n[hmm_model] All HMM models trained and saved successfully.")
 

@@ -1,9 +1,13 @@
 """
-rnn_model.py — Elman RNN for crypto next-word prediction.
+rnn_model.py — Elman RNN for next-word prediction.
 
-Elman Architecture equations:
-  h_t = σ_h(W_h·x_t + U_h·h_{t-1} + b_h)
-  y_t = σ_y(W_y·h_t + b_y)
+Elman Architecture (Elman, 1990):
+  h_t = sigma_h(W_h * x_t + U_h * h_{t-1} + b_h)
+  y_t = sigma_y(W_y * h_t + b_y)
+
+PyTorch nn.RNN maps to this exactly:
+  W_h  <->  weight_ih_l0    U_h  <->  weight_hh_l0    b_h  <->  bias_ih_l0 + bias_hh_l0
+  W_y  <->  Linear.weight                              b_y  <->  Linear.bias
 
 Uses PyTorch nn.RNN (which implements the Elman architecture).
 """
@@ -21,7 +25,7 @@ from torch.utils.data import DataLoader, TensorDataset
 # Allow imports from the same src/ directory
 sys.path.insert(0, os.path.dirname(__file__))
 
-from data_prep import load_artifacts, get_index_to_word, PROCESSED_DIR
+from data_prep import load_artifacts, get_index_to_word
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -41,13 +45,16 @@ class ElmanRNN(nn.Module):
 
     Architecture:
       Embedding(vocab_size, embed_dim)
-      RNN(embed_dim, hidden_size, batch_first=True)   ← Elman arch
+      RNN(embed_dim, hidden_size, batch_first=True)   <- Elman arch
       Linear(hidden_size, vocab_size)
       LogSoftmax(dim=-1)
 
-    Elman equations:
-      h_t = σ_h(W_h·x_t + U_h·h_{t-1} + b_h)
-      y_t = σ_y(W_y·h_t + b_y)
+    # Elman Architecture (Elman, 1990):
+    #   h_t = sigma_h(W_h * x_t + U_h * h_{t-1} + b_h)
+    #   y_t = sigma_y(W_y * h_t + b_y)
+    # PyTorch nn.RNN maps to this exactly:
+    #   W_h  <->  weight_ih_l0    U_h  <->  weight_hh_l0    b_h  <->  bias_ih_l0 + bias_hh_l0
+    #   W_y  <->  Linear.weight                              b_y  <->  Linear.bias
     """
 
     def __init__(self, vocab_size: int, embed_dim: int = 64, hidden_size: int = 64):
@@ -57,7 +64,7 @@ class ElmanRNN(nn.Module):
         self.hidden_size = hidden_size
 
         self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=0)
-        # nn.RNN implements Elman architecture: h_t = tanh(W_h·x_t + U_h·h_{t-1} + b_h)
+        # nn.RNN implements Elman architecture: h_t = tanh(W_h*x_t + U_h*h_{t-1} + b_h)
         self.rnn = nn.RNN(embed_dim, hidden_size, batch_first=True)
         self.fc = nn.Linear(hidden_size, vocab_size)
         self.log_softmax = nn.LogSoftmax(dim=-1)
@@ -71,7 +78,7 @@ class ElmanRNN(nn.Module):
         out, hidden = self.rnn(emb, hidden)       # (batch, seq_len, hidden_size)
         logits = self.fc(out)                     # (batch, seq_len, vocab_size)
         log_probs = self.log_softmax(logits)      # (batch, seq_len, vocab_size)
-        return log_probs, hidden
+        return log_probs
 
 
 # ---------------------------------------------------------------------------
@@ -100,9 +107,9 @@ def encode_seed(seed_str: str, vocab: dict) -> list:
     return encoded
 
 
-def load_model(name: str, vocab_size: int = None):
+def load_model(name: str, vocab_size: int = None, hidden_size: int = None):
     """
-    Load a saved RNN model by name (e.g. 'rnn_small' or 'rnn_large').
+    Load a saved RNN model by name (e.g. 'rnn_small_seq10').
     Returns (model, meta_dict).
     """
     _ensure_results_dir()
@@ -114,15 +121,37 @@ def load_model(name: str, vocab_size: int = None):
 
     if vocab_size is None:
         vocab_size = meta["vocab_size"]
+    if hidden_size is None:
+        hidden_size = meta["hidden_size"]
 
     model = ElmanRNN(
         vocab_size=vocab_size,
         embed_dim=64,
-        hidden_size=meta["hidden_size"],
+        hidden_size=hidden_size,
     )
     model.load_state_dict(torch.load(model_path, map_location="cpu"))
     model.eval()
     return model, meta
+
+
+def save_model(model, vocab_size: int, hidden_size: int, name: str, elapsed: float) -> None:
+    """Save RNN model weights and metadata to results/."""
+    _ensure_results_dir()
+    model_path = os.path.join(RESULTS_DIR, f"{name}.pth")
+    torch.save(model.state_dict(), model_path)
+    print(f"[rnn_model] Model saved to {model_path}")
+
+    meta = {
+        "name": name,
+        "hidden_size": hidden_size,
+        "vocab_size": vocab_size,
+        "embed_dim": 64,
+        "training_time_sec": elapsed,
+    }
+    meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
+    with open(meta_path, "wb") as f:
+        pickle.dump(meta, f)
+    print(f"[rnn_model] Metadata saved to {meta_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -133,22 +162,30 @@ def train_rnn(train_sequences: np.ndarray, vocab_size: int,
               hidden_size: int, epochs: int = 20, batch_size: int = 64,
               lr: float = 1e-3):
     """
-    Train an Elman RNN on the training sequences.
+    Train an Elman RNN on the training sequences (full dataset, no subsampling).
 
     Input/target layout:
-      input_seq = sequences[:, :-1]   shape (batch, seq_len-1=9)
-      targets   = sequences[:, 1:]    shape (batch, seq_len-1=9) → flatten to (batch*9,)
-      model output shape: (batch, 9, vocab_size) → reshape (batch*9, vocab_size)
+      input_seq = sequences[:, :-1]   shape (batch, seq_len-1)
+      targets   = sequences[:, 1:]    shape (batch, seq_len-1)
+      model output shape: (batch, seq_len-1, vocab_size)
+
+    # Elman Architecture (Elman, 1990):
+    #   h_t = sigma_h(W_h * x_t + U_h * h_{t-1} + b_h)
+    #   y_t = sigma_y(W_y * h_t + b_y)
+    # PyTorch nn.RNN maps to this exactly:
+    #   W_h  <->  weight_ih_l0    U_h  <->  weight_hh_l0    b_h  <->  bias_ih_l0 + bias_hh_l0
+    #   W_y  <->  Linear.weight                              b_y  <->  Linear.bias
     """
     print(f"[rnn_model] Training ElmanRNN with hidden_size={hidden_size} ...")
+    print(f"[rnn_model] Full dataset: {len(train_sequences):,} sequences (no subsampling)")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[rnn_model] Using device: {device}")
 
     # Prepare tensors
     seqs = torch.tensor(train_sequences, dtype=torch.long)
-    input_seqs = seqs[:, :-1]    # (N, 9)
-    targets = seqs[:, 1:]        # (N, 9)
+    input_seqs = seqs[:, :-1]    # (N, seq_len-1)
+    targets = seqs[:, 1:]        # (N, seq_len-1)
 
     dataset = TensorDataset(input_seqs, targets)
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
@@ -168,7 +205,7 @@ def train_rnn(train_sequences: np.ndarray, vocab_size: int,
             batch_y = batch_y.to(device)
 
             optimizer.zero_grad()
-            log_probs, _ = model(batch_x)  # (batch, seq_len-1, vocab_size)
+            log_probs = model(batch_x)  # (batch, seq_len-1, vocab_size)
 
             # Reshape for NLLLoss
             batch_size_actual = batch_x.size(0)
@@ -204,10 +241,29 @@ def rnn_predict_top_k(model, context_indices: list, k: int = 5) -> list:
     model.eval()
     with torch.no_grad():
         x = torch.tensor(context_indices, dtype=torch.long).unsqueeze(0)  # (1, T)
-        log_probs, _ = model(x)   # (1, T, vocab_size)
+        log_probs = model(x)   # (1, T, vocab_size)
         last_log_probs = log_probs[0, -1, :]   # (vocab_size,)
         top_k_indices = torch.topk(last_log_probs, k).indices.tolist()
     return top_k_indices
+
+
+def rnn_predict_with_probs(model, context_indices, k=5):
+    """
+    Returns (top_k_indices, probabilities).
+
+    # Elman Architecture (Elman, 1990):
+    #   h_t = sigma_h(W_h * x_t + U_h * h_{t-1} + b_h)
+    #   y_t = sigma_y(W_y * h_t + b_y)
+    """
+    model.eval()
+    device = next(model.parameters()).device
+    with torch.no_grad():
+        x = torch.tensor(context_indices, dtype=torch.long).unsqueeze(0).to(device)
+        log_probs = model(x)           # (1, seq_len, vocab_size)
+        last_log_probs = log_probs[0, -1, :]  # (vocab_size,)
+        probs = torch.exp(last_log_probs)
+        top_vals, top_idxs = torch.topk(probs, k)
+    return top_idxs.cpu().tolist(), top_vals.cpu().tolist()
 
 
 # ---------------------------------------------------------------------------
@@ -223,8 +279,8 @@ def rnn_perplexity(model, sequences: np.ndarray, vocab_size: int) -> float:
     criterion = nn.NLLLoss(reduction="sum")
 
     seqs = torch.tensor(sequences, dtype=torch.long)
-    input_seqs = seqs[:, :-1]    # (N, 9)
-    targets = seqs[:, 1:]        # (N, 9)
+    input_seqs = seqs[:, :-1]
+    targets = seqs[:, 1:]
 
     total_loss = 0.0
     total_tokens = 0
@@ -236,7 +292,7 @@ def rnn_perplexity(model, sequences: np.ndarray, vocab_size: int) -> float:
             shuffle=False,
         )
         for batch_x, batch_y in loader:
-            log_probs, _ = model(batch_x)   # (batch, seq_len-1, vocab_size)
+            log_probs = model(batch_x)   # (batch, seq_len-1, vocab_size)
             b, s, v = log_probs.shape
             log_probs_flat = log_probs.reshape(b * s, v)
             targets_flat = batch_y.reshape(b * s)
@@ -281,47 +337,27 @@ def rnn_top_k_accuracy(model, sequences: np.ndarray, k: int = 5,
 # ---------------------------------------------------------------------------
 
 def main():
-    print("[rnn_model] Loading data artifacts ...")
-    vocab, train_sequences, val_sequences = load_artifacts()
-    vocab_size = len(vocab)
-    print(f"[rnn_model] vocab_size={vocab_size}, "
-          f"train={train_sequences.shape}, val={val_sequences.shape}")
-
     _ensure_results_dir()
 
-    configs = [
-        ("rnn_small", 32),
-        ("rnn_large", 64),
-    ]
+    SEQ_LENS = [4, 10]
+    RNN_CONFIGS = [("rnn_small", 32), ("rnn_large", 64)]
 
-    for name, hidden_size in configs:
-        print(f"\n[rnn_model] === Training {name} (hidden_size={hidden_size}) ===")
-        model, elapsed = train_rnn(
-            train_sequences, vocab_size, hidden_size,
-            epochs=20, batch_size=64
-        )
+    for seq_len in SEQ_LENS:
+        print(f"\n[rnn_model] ===== Loading artifacts for seq_len={seq_len} =====")
+        vocab, train_sequences, val_sequences = load_artifacts(seq_len)
+        vocab_size = len(vocab)
+        print(f"[rnn_model] seq_len={seq_len}: vocab_size={vocab_size}, "
+              f"train={train_sequences.shape}, val={val_sequences.shape}")
 
-        # Save model weights
-        model_path = os.path.join(RESULTS_DIR, f"{name}.pth")
-        torch.save(model.state_dict(), model_path)
-        print(f"[rnn_model] Model saved to {model_path}")
+        for cfg_name, hidden_size in RNN_CONFIGS:
+            name = f"{cfg_name}_seq{seq_len}"
+            print(f"\n[rnn_model] === Training {name} (hidden_size={hidden_size}) ===")
+            model, elapsed = train_rnn(train_sequences, vocab_size, hidden_size)
+            save_model(model, vocab_size, hidden_size, name, elapsed)
 
-        # Save metadata
-        meta = {
-            "name": name,
-            "hidden_size": hidden_size,
-            "vocab_size": vocab_size,
-            "embed_dim": 64,
-            "training_time_sec": elapsed,
-        }
-        meta_path = os.path.join(RESULTS_DIR, f"{name}_meta.pkl")
-        with open(meta_path, "wb") as f:
-            pickle.dump(meta, f)
-        print(f"[rnn_model] Metadata saved to {meta_path}")
-
-        # Quick validation check
-        val_ppl = rnn_perplexity(model, val_sequences[:100], vocab_size)
-        print(f"[rnn_model] Val perplexity (100 samples): {val_ppl:.2f}")
+            # Quick validation check
+            val_ppl = rnn_perplexity(model, val_sequences[:100], vocab_size)
+            print(f"[rnn_model] Val perplexity (100 samples): {val_ppl:.2f}")
 
     print("\n[rnn_model] All RNN models trained and saved successfully.")
 

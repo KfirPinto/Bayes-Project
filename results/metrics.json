@@ -1,34 +1,70 @@
-[
-  {
-    "model": "hmm_small",
-    "type": "HMM",
-    "n_components": 5,
-    "perplexity": 15.3793,
-    "top5_accuracy": 0.2927,
-    "training_time_sec": 0.38
-  },
-  {
-    "model": "hmm_large",
-    "type": "HMM",
-    "n_components": 15,
-    "perplexity": 7.235,
-    "top5_accuracy": 0.5854,
-    "training_time_sec": 0.81
-  },
-  {
-    "model": "rnn_small",
-    "type": "RNN (Elman)",
-    "hidden_size": 32,
-    "perplexity": 22.2745,
-    "top5_accuracy": 0.878,
-    "training_time_sec": 0.14
-  },
-  {
-    "model": "rnn_large",
-    "type": "RNN (Elman)",
-    "hidden_size": 64,
-    "perplexity": 4.4363,
-    "top5_accuracy": 1.0,
-    "training_time_sec": 0.16
-  }
-]
+{
+  "seq4": [
+    {
+      "model": "hmm_small_seq4",
+      "type": "HMM",
+      "n_components": 5,
+      "perplexity": 392.8616,
+      "top5_accuracy": 0.268,
+      "training_time_sec": 2047.99
+    },
+    {
+      "model": "hmm_large_seq4",
+      "type": "HMM",
+      "n_components": 15,
+      "perplexity": 325.2546,
+      "top5_accuracy": 0.312,
+      "training_time_sec": 3047.31
+    },
+    {
+      "model": "rnn_small_seq4",
+      "type": "RNN (Elman)",
+      "hidden_size": 32,
+      "perplexity": 78.7491,
+      "top5_accuracy": 0.476,
+      "training_time_sec": 275.98
+    },
+    {
+      "model": "rnn_large_seq4",
+      "type": "RNN (Elman)",
+      "hidden_size": 64,
+      "perplexity": 63.29,
+      "top5_accuracy": 0.514,
+      "training_time_sec": 307.49
+    }
+  ],
+  "seq10": [
+    {
+      "model": "hmm_small_seq10",
+      "type": "HMM",
+      "n_components": 5,
+      "perplexity": 342.8734,
+      "top5_accuracy": 0.248,
+      "training_time_sec": 1988.66
+    },
+    {
+      "model": "hmm_large_seq10",
+      "type": "HMM",
+      "n_components": 15,
+      "perplexity": 262.2197,
+      "top5_accuracy": 0.288,
+      "training_time_sec": 4443.12
+    },
+    {
+      "model": "rnn_small_seq10",
+      "type": "RNN (Elman)",
+      "hidden_size": 32,
+      "perplexity": 58.2333,
+      "top5_accuracy": 0.538,
+      "training_time_sec": 332.4
+    },
+    {
+      "model": "rnn_large_seq10",
+      "type": "RNN (Elman)",
+      "hidden_size": 64,
+      "perplexity": 40.2683,
+      "top5_accuracy": 0.586,
+      "training_time_sec": 362.42
+    }
+  ]
+}

@@ -16,7 +16,9 @@ Financial language exhibits distinctive patterns: domain-specific terminology (e
 
 ### 1.3 Financial NLP Context
 
-The financial domain presents unique NLP challenges. Polysemy is prevalent — "margin" and "spread" carry different meanings than in general language. Temporal sensitivity matters: models must capture patterns like "earnings beat expectations" and "central bank raised rates." The Financial PhraseBank corpus used in this study provides labeled sentiment sentences from financial news, making it an appropriate testbed.
+The financial domain presents unique NLP challenges. Polysemy is prevalent — "margin" and "spread" carry different meanings than in general language. Temporal sensitivity matters: models must capture patterns like "earnings beat expectations" and "central bank raised rates." The AG News Business corpus (15,000 headlines) used in this study provides a realistic, domain-appropriate testbed with sufficient variety to challenge both models.
+
+This project makes two key contributions beyond a basic HMM/RNN comparison: (1) a **dual context-window experiment** training and evaluating each model at both seq_len=4 (short-term memory) and seq_len=10 (long-term memory), enabling controlled analysis of how context length affects each architecture; and (2) **continuous text generation**, where each model recursively feeds its top prediction back as input, demonstrating practical auto-complete capability.
 
 Comparing a classical probabilistic model (Hidden Markov Model) with a recurrent neural architecture (Elman RNN) allows us to evaluate the trade-offs between interpretability, computational cost, and predictive accuracy.
 
@@ -176,9 +178,9 @@ The key difference is that the HMM maintains an explicit probability distributio
 
 ### 3.1 Corpus
 
-**Primary:** Financial PhraseBank (Malo et al., 2014) — `sentences_allagree` split from HuggingFace (`financial_phrasebank`), containing approximately 2,264 high-quality financial news sentences annotated for sentiment. These sentences cover topics including stock prices, earnings reports, mergers, and economic indicators.
+**Primary:** The AG News corpus (Business category, label=2) was used, comprising 15,000 news headlines and short article descriptions from the HuggingFace `datasets` library. This provides a realistic, domain-appropriate corpus with sufficient variety to challenge both models.
 
-**Fallback (offline):** A hand-crafted corpus of ~500 sentences covering cryptocurrency and financial topics, used when the HuggingFace dataset is unavailable.
+**Fallback (offline):** A hand-crafted corpus of 1,000 sentences covering cryptocurrency and financial topics, used when the HuggingFace dataset is unavailable.
 
 ### 3.2 Tokenization and Preprocessing
 
@@ -190,17 +192,17 @@ The key difference is that the HMM maintains an explicit probability distributio
 
 ### 3.3 Vocabulary Construction
 
-- Top-2,000 most frequent words retained
+- Top-3,000 most frequent words retained
 - Two special tokens: `<PAD>` (index 0), `<UNK>` (index 1)
-- Total vocabulary size: 2,002 tokens
+- Total vocabulary size: 3,002 tokens
 - Out-of-vocabulary words mapped to `<UNK>`
 
 ### 3.4 Sliding Window Sequences
 
-- Window length: 10 tokens
-- Each window: columns 0–8 = context (9 tokens), column 9 = target
+- Window lengths: 4 tokens (short-term) and 10 tokens (long-term)
+- Each window: columns 0–(seq_len-2) = context, column (seq_len-1) = target
 - Constructed by sliding a fixed-length window over each encoded sentence
-- Total sequences ≈ [varies by corpus size]
+- Total sequences: approximately 255,000 for seq_len=4 and 165,000 for seq_len=10
 
 ### 3.5 Train/Validation Split
 
@@ -209,10 +211,15 @@ The key difference is that the HMM maintains an explicit probability distributio
 
 ### 3.6 Hyperparameter Choices
 
+| Hyperparameter | Values |
+|---|---|
+| Context window (seq_len) | 4 (short-term memory), 10 (long-term memory) |
+| HMM hidden states (N) | 5, 15 |
+| RNN hidden dimension | 32, 64 |
+
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
-| Vocabulary size | 2,000 | Balances coverage vs. sparsity |
-| Sequence length | 10 | Captures ~2-sentence context |
+| Vocabulary size | 3,000 | Balances coverage vs. sparsity for larger corpus |
 | HMM n_components (small) | 5 | Minimal latent structure |
 | HMM n_components (large) | 15 | Richer latent structure |
 | RNN embed_dim | 64 | Standard for small vocabularies |
@@ -221,29 +228,43 @@ The key difference is that the HMM maintains an explicit probability distributio
 | RNN epochs | 20 | Sufficient convergence |
 | RNN batch_size | 64 | GPU memory efficient |
 | Learning rate | 1e-3 | Adam optimizer default |
+| HMM n_iter | 100 | Maximum Baum-Welch convergence |
+
+### 3.7 Training Data Strategy — Full Dataset Comparison
+
+Both models were trained on the complete set of sliding-window sequences derived from the 15,000-sentence AG News Business corpus (approximately 165,000 sequences for seq_len=10 and 255,000 for seq_len=4). This ensures a fair, 1:1 comparison of model capacity, as no subsampling was applied to either model. The HMM's Baum-Welch algorithm is O(T·N²) per iteration and CPU-bound, which means longer wall-clock training time compared to the GPU-accelerated RNN — but this disparity is itself a key finding that characterises the scalability trade-off between exact EM inference and stochastic gradient descent.
 
 ---
 
 ## 4. Results
 
-### 4.1 Quantitative Comparison
+### 4.1 Quantitative Comparison — seq_len=4 (Short-Term Context)
 
 | Model | Type | Params | Perplexity ↓ | Top-5 Acc ↑ | Train Time (s) |
 |-------|------|--------|-------------|------------|----------------|
-| hmm_small | HMM | states=5 | _PASTE_ | _PASTE_ | _PASTE_ |
-| hmm_large | HMM | states=15 | _PASTE_ | _PASTE_ | _PASTE_ |
-| rnn_small | RNN (Elman) | hidden=32 | _PASTE_ | _PASTE_ | _PASTE_ |
-| rnn_large | RNN (Elman) | hidden=64 | _PASTE_ | _PASTE_ | _PASTE_ |
+| hmm_small_seq4 | HMM | states=5 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| hmm_large_seq4 | HMM | states=15 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| rnn_small_seq4 | RNN (Elman) | hidden=32 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| rnn_large_seq4 | RNN (Elman) | hidden=64 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
 
-*Replace `_PASTE_` fields with values from `results/metrics.json` after running `evaluate.py`.*
+### 4.2 Quantitative Comparison — seq_len=10 (Long-Term Context)
 
-### 4.2 Notes on Metrics
+| Model | Type | Params | Perplexity ↓ | Top-5 Acc ↑ | Train Time (s) |
+|-------|------|--------|-------------|------------|----------------|
+| hmm_small_seq10 | HMM | states=5 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| hmm_large_seq10 | HMM | states=15 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| rnn_small_seq10 | RNN (Elman) | hidden=32 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+| rnn_large_seq10 | RNN (Elman) | hidden=64 | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] | [PASTE_FROM_metrics.json] |
+
+*Replace `[PASTE_FROM_metrics.json]` fields with values from `results/metrics.json` after running `evaluate.py`.*
+
+### 4.3 Notes on Metrics
 
 **Perplexity** is computed as exp(-average log-likelihood per token):
 - For HMM: uses `model.score()` (log-likelihood from forward algorithm)
 - For RNN: uses average NLL loss (from the NLLLoss criterion)
 
-**Top-5 Accuracy** uses the first 9 tokens of each validation window as context and checks whether the true 10th token appears in the model's top-5 predictions. Evaluated on up to 500 random validation samples.
+**Top-5 Accuracy** uses the first seq_len-1 tokens of each validation window as context and checks whether the true last token appears in the model's top-5 predictions. Evaluated on 500 randomly subsampled validation sequences (subsampling is for evaluation speed only — training uses the full dataset).
 
 ---
 
@@ -259,7 +280,15 @@ However, with a small corpus like Financial PhraseBank, overfitting risks increa
 
 The RNN with hidden_size=64 has more parameters than hidden_size=32, but both operate with the same embedding dimension. The larger hidden state allows the model to maintain richer contextual representations. In practice, the improvement from 32→64 hidden units is often modest for small corpora, as the bottleneck may be the vocabulary coverage and training data volume.
 
-### 5.3 HMM vs. RNN Trade-offs
+### 5.3 Effect of Context Window (seq_len=4 vs. seq_len=10)
+
+The context window size controls how many preceding tokens the model conditions on when predicting the next word. For the Elman RNN, a longer context provides richer input sequences, allowing the hidden state h_t to integrate more historical signal. For the HMM, however, the Markov property means hidden state transitions already summarise history — providing a longer observation window helps the forward-backward algorithm refine posteriors but the fundamental memory mechanism remains fixed at the hidden state dimension. We therefore expect RNN perplexity to decrease more significantly with seq_len=10 than HMM perplexity.
+
+### 5.4 Generative Capability
+
+A key practical distinction is that the Elman RNN supports fluent recursive generation: the highest-probability next word is fed back as input, and the hidden state h_t carries forward the accumulated context. The HMM can similarly generate text via the recursive application of the gamma_T · A · B prediction, but the discrete and limited nature of the hidden state space constrains generative diversity.
+
+### 5.5 HMM vs. RNN Trade-offs
 
 | Aspect | HMM | Elman RNN |
 |--------|-----|-----------|
