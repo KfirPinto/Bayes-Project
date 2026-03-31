@@ -1,0 +1,34 @@
+[
+  {
+    "model": "hmm_small",
+    "type": "HMM",
+    "n_components": 5,
+    "perplexity": 15.3793,
+    "top5_accuracy": 0.2927,
+    "training_time_sec": 0.38
+  },
+  {
+    "model": "hmm_large",
+    "type": "HMM",
+    "n_components": 15,
+    "perplexity": 7.235,
+    "top5_accuracy": 0.5854,
+    "training_time_sec": 0.81
+  },
+  {
+    "model": "rnn_small",
+    "type": "RNN (Elman)",
+    "hidden_size": 32,
+    "perplexity": 22.2745,
+    "top5_accuracy": 0.878,
+    "training_time_sec": 0.14
+  },
+  {
+    "model": "rnn_large",
+    "type": "RNN (Elman)",
+    "hidden_size": 64,
+    "perplexity": 4.4363,
+    "top5_accuracy": 1.0,
+    "training_time_sec": 0.16
+  }
+]
